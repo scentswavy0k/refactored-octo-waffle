@@ -1,0 +1,26 @@
+name: Archive BookMix to Wayback Machine
+
+on:
+  schedule:
+    # Запускается ежедневно в 12:00 UTC (можно изменить на нужное время)
+    - cron: '0 12 * * *'
+  workflow_dispatch: # Позволяет запустить архивацию вручную для проверки
+
+jobs:
+  archive:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Save pages to Wayback Machine
+        uses: JamieMagee/wayback@v2
+        with:
+          url: |-
+            https://bookmix.ru/bestbooksweek.phtml
+            https://bookmix.ru/bestbooksmonth.phtml
+            https://bookmix.ru/bestbooksyear.phtml
+          saveErrors: false
+          saveOutlinks: false
+          saveScreenshot: false
+          ifNotArchivedWithin: 1d
