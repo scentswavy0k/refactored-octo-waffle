@@ -1,0 +1,65 @@
+name: Daily Bookmix Monitor
+
+on:
+  schedule:
+    - cron: '0 6 * * *' # Ежедневно в 06:00 UTC (настройте под свой часовой пояс)
+  workflow_dispatch: # Для ручного запуска и тестирования
+
+jobs:
+  monitor:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Получить текущую дату
+        id: date
+        run: echo "TODAY=$(date +'%Y_%m_%d')" >> $GITHUB_OUTPUT
+
+      - name: Скачать исходный код HTML
+        run: curl -s -o bookmix_source.html https://bookmix.ru/bestbooksweek.phtml
+
+      - name: Сделать скриншот (Desktop)
+        uses: flameddd/screenshots-ci-action@master
+        with:
+          url: https://bookmix.ru/bestbooksweek.phtml
+          fullPage: true
+          noCommitHashFileName: true
+          # noDesktop по умолчанию false, devices не указан -> создаются десктопные версии
+
+      - name: Оставить только полный десктопный скриншот и добавить дату
+        run: |
+          cd screenshots
+          # Ищем файл с разрешением 1920x1080 и переименовываем
+          for file in *1920x1080*.png; do
+            mv "$file" "${{ steps.date.outputs.TODAY }}_screenshot.png"
+          done
+          # Удаляем остальные размеры, чтобы не спамить в Telegram
+          rm -f *.png || true
+          
+          # Страховка: если 1920x1080 не создался, берём любой оставшийся
+          if [ ! -f "${{ steps.date.outputs.TODAY }}_screenshot.png" ]; then
+            for file in *.png; do
+              mv "$file" "${{ steps.date.outputs.TODAY }}_screenshot.png"
+              break
+            done
+          fi
+
+      - name: Переименовать HTML-файл с датой
+        run: mv bookmix_source.html ${{ steps.date.outputs.TODAY }}_bookmix_source.html
+
+      - name: Отправить скриншот в Telegram (в тред)
+        run: |
+          curl -s -X POST "https://api.telegram.org/bot${{ secrets.TELEGRAM_BOT_TOKEN }}/sendPhoto" \
+            -F chat_id="${{ secrets.TELEGRAM_CHAT_ID }}" \
+            -F message_thread_id="${{ secrets.TELEGRAM_THREAD_ID }}" \
+            -F photo="@screenshots/${{ steps.date.outputs.TODAY }}_screenshot.png" \
+            -F caption="📸 Скриншот bookmix.ru/bestbooksweek.phtml"
+
+      - name: Отправить HTML-файл в Telegram (в тред)
+        run: |
+          curl -s -X POST "https://api.telegram.org/bot${{ secrets.TELEGRAM_BOT_TOKEN }}/sendDocument" \
+            -F chat_id="${{ secrets.TELEGRAM_CHAT_ID }}" \
+            -F message_thread_id="${{ secrets.TELEGRAM_THREAD_ID }}" \
+            -F document="@${{ steps.date.outputs.TODAY }}_bookmix_source.html" \
+            -F caption="📄 Исходный код страницы"
