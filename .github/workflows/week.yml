@@ -29,17 +29,22 @@ jobs:
       - name: Оставить только полный десктопный скриншот и добавить дату
         run: |
           cd screenshots
-          for file in *1920x1080*.png; do
-            mv "$file" "${{ steps.date.outputs.TODAY }}_screenshot.png"
-          done
-          rm -f *.png || true
           
-          if [ ! -f "${{ steps.date.outputs.TODAY }}_screenshot.png" ]; then
-            for file in *.png; do
-              mv "$file" "${{ steps.date.outputs.TODAY }}_screenshot.png"
-              break
-            done
+          # Ищем файл с разрешением 1920x1080
+          FILE_1920=$(find . -maxdepth 1 -name "*1920x1080*.png" -print -quit)
+          
+          if [ -n "$FILE_1920" ]; then
+            mv "$FILE_1920" "${{ steps.date.outputs.TODAY }}_screenshot.png"
+          else
+            # Если 1920x1080 нет, берём любой PNG файл
+            ANY_FILE=$(find . -maxdepth 1 -name "*.png" -print -quit)
+            if [ -n "$ANY_FILE" ]; then
+              mv "$ANY_FILE" "${{ steps.date.outputs.TODAY }}_screenshot.png"
+            fi
           fi
+          
+          # Удаляем все остальные PNG файлы
+          find . -maxdepth 1 -name "*.png" ! -name "${{ steps.date.outputs.TODAY }}_screenshot.png" -delete
 
       - name: Переименовать HTML-файл с датой
         run: mv bookmix_source.html ${{ steps.date.outputs.TODAY }}_bookmix_source.html
