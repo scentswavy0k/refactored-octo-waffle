@@ -48,15 +48,32 @@ jobs:
 
       - name: Переименовать HTML-файл с датой
         run: mv bookmix_source.html ${{ steps.date.outputs.TODAY }}_bookmix_source.html
-
+        
       - name: Отправить скриншот и HTML в ОДНОМ сообщении (альбом)
         run: |
-          curl -s -X POST "https://api.telegram.org/bot${{ secrets.TELEGRAM_BOT_TOKEN }}/sendMediaGroup" \
+          # 1. Создаем файл с корректным JSON для параметра media
+          cat <<EOF > media.json
+          [
+            {"type": "photo", "media": "attach://screenshot_file", "caption": "📸 Скриншот и исходный код bookmix.ru/bestbooksweek.phtml"},
+            {"type": "document", "media": "attach://html_file"}
+          ]
+          EOF
+
+          # 2. Отправляем запрос, передавая JSON как файл
+          RESPONSE=$(curl -s -X POST "https://api.telegram.org/bot${{ secrets.TELEGRAM_BOT_TOKEN }}/sendMediaGroup" \
             -F chat_id="${{ secrets.TELEGRAM_CHAT_ID }}" \
             -F message_thread_id="${{ secrets.TELEGRAM_THREAD_ID }}" \
-            -F media='[
-              {"type": "photo", "media": "attach://screenshot_file", "caption": "📸 Скриншот и исходный код bookmix.ru/bestbooksweek.phtml"},
-              {"type": "document", "media": "attach://html_file"}
-            ]' \
+            -F media="@media.json" \
             -F screenshot_file="@screenshots/${{ steps.date.outputs.TODAY }}_screenshot.png" \
-            -F html_file="@${{ steps.date.outputs.TODAY }}_bookmix_source.html"
+            -F html_file="@${{ steps.date.outputs.TODAY }}_bookmix_source.html")
+
+          # 3. Выводим ответ для отладки
+          echo "Ответ Telegram API: $RESPONSE"
+
+          # 4. Если в ответе есть ошибка, прерываем выполнение
+          if echo "$RESPONSE" | grep -q '"ok":false'; then
+            echo "❌ Ошибка отправки в Telegram!"
+            exit 1
+          fi
+          
+          echo "✅ Успешно отправлено в Telegram!"
