@@ -2,8 +2,8 @@ name: Daily Bookmix Monitor
 
 on:
   schedule:
-    - cron: '0 6 * * *' # Ежедневно в 06:00 UTC (настройте под свой часовой пояс)
-  workflow_dispatch: # Для ручного запуска и тестирования
+    - cron: '0 6 * * *' # Ежедневно в 06:00 UTC
+  workflow_dispatch:
 
 jobs:
   monitor:
@@ -25,19 +25,15 @@ jobs:
           url: https://bookmix.ru/bestbooksweek.phtml
           fullPage: true
           noCommitHashFileName: true
-          # noDesktop по умолчанию false, devices не указан -> создаются десктопные версии
 
       - name: Оставить только полный десктопный скриншот и добавить дату
         run: |
           cd screenshots
-          # Ищем файл с разрешением 1920x1080 и переименовываем
           for file in *1920x1080*.png; do
             mv "$file" "${{ steps.date.outputs.TODAY }}_screenshot.png"
           done
-          # Удаляем остальные размеры, чтобы не спамить в Telegram
           rm -f *.png || true
           
-          # Страховка: если 1920x1080 не создался, берём любой оставшийся
           if [ ! -f "${{ steps.date.outputs.TODAY }}_screenshot.png" ]; then
             for file in *.png; do
               mv "$file" "${{ steps.date.outputs.TODAY }}_screenshot.png"
@@ -48,18 +44,14 @@ jobs:
       - name: Переименовать HTML-файл с датой
         run: mv bookmix_source.html ${{ steps.date.outputs.TODAY }}_bookmix_source.html
 
-      - name: Отправить скриншот в Telegram (в тред)
+      - name: Отправить скриншот и HTML в ОДНОМ сообщении (альбом)
         run: |
-          curl -s -X POST "https://api.telegram.org/bot${{ secrets.TELEGRAM_BOT_TOKEN }}/sendPhoto" \
+          curl -s -X POST "https://api.telegram.org/bot${{ secrets.TELEGRAM_BOT_TOKEN }}/sendMediaGroup" \
             -F chat_id="${{ secrets.TELEGRAM_CHAT_ID }}" \
             -F message_thread_id="${{ secrets.TELEGRAM_THREAD_ID }}" \
-            -F photo="@screenshots/${{ steps.date.outputs.TODAY }}_screenshot.png" \
-            -F caption="📸 Скриншот bookmix.ru/bestbooksweek.phtml"
-
-      - name: Отправить HTML-файл в Telegram (в тред)
-        run: |
-          curl -s -X POST "https://api.telegram.org/bot${{ secrets.TELEGRAM_BOT_TOKEN }}/sendDocument" \
-            -F chat_id="${{ secrets.TELEGRAM_CHAT_ID }}" \
-            -F message_thread_id="${{ secrets.TELEGRAM_THREAD_ID }}" \
-            -F document="@${{ steps.date.outputs.TODAY }}_bookmix_source.html" \
-            -F caption="📄 Исходный код страницы"
+            -F media='[
+              {"type": "photo", "media": "attach://screenshot_file", "caption": "📸 Скриншот и исходный код bookmix.ru/bestbooksweek.phtml"},
+              {"type": "document", "media": "attach://html_file"}
+            ]' \
+            -F screenshot_file="@screenshots/${{ steps.date.outputs.TODAY }}_screenshot.png" \
+            -F html_file="@${{ steps.date.outputs.TODAY }}_bookmix_source.html"
