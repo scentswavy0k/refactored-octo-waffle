@@ -26,47 +26,68 @@ jobs:
           fullPage: true
           noCommitHashFileName: true
 
-      - name: Оставить только полный десктопный скриншот и добавить дату
+      - name: Подготовка файлов (переименование и проверка)
         run: |
-          cd screenshots
+          DATE_STR="${{ steps.date.outputs.TODAY }}"
           
-          # Ищем файл с разрешением 1920x1080
-          FILE_1920=$(find . -maxdepth 1 -name "*1920x1080*.png" -print -quit)
-          
-          if [ -n "$FILE_1920" ]; then
-            mv "$FILE_1920" "${{ steps.date.outputs.TODAY }}_screenshot.png"
-          else
-            # Если 1920x1080 нет, берём любой PNG файл
-            ANY_FILE=$(find . -maxdepth 1 -name "*.png" -print -quit)
-            if [ -n "$ANY_FILE" ]; then
-              mv "$ANY_FILE" "${{ steps.date.outputs.TODAY }}_screenshot.png"
+          # 1. Находим и переименовываем первый попавшийся скриншот
+          if [ -d "screenshots" ]; then
+            SCREENSHOT=$(find screenshots -maxdepth 1 -name "*.png" | head -n 1)
+            if [ -n "$SCREENSHOT" ]; then
+              mv "$SCREENSHOT" "screenshots/${DATE_STR}_screenshot.png"
+              echo "✅ Скриншот переименован: screenshots/${DATE_STR}_screenshot.png"
+            else
+              echo "❌ Скриншоты не найдены в папке screenshots/"
+              exit 1
             fi
+          else
+            echo "❌ Папка screenshots не существует!"
+            exit 1
           fi
-          
-          # Удаляем все остальные PNG файлы
-          find . -maxdepth 1 -name "*.png" ! -name "${{ steps.date.outputs.TODAY }}_screenshot.png" -delete
 
-      - name: Переименовать HTML-файл с датой
-        run: mv bookmix_source.html ${{ steps.date.outputs.TODAY }}_bookmix_source.html
-        
-      - name: Отправить скриншот и HTML (связанными сообщениями)
+          # 2. Переименовываем HTML файл
+          if [ -f "bookmix_source.html" ]; then
+            mv "bookmix_source.html" "${DATE_STR}_bookmix_source.html"
+            echo "✅ HTML переименован: ${DATE_STR}_bookmix_source.html"
+          else
+            echo "❌ Файл bookmix_source.html не найден!"
+            exit 1
+          fi
+
+          # 3. Явная проверка перед отправкой (поможет увидеть ошибку, если она повторится)
+          echo "=== Файлы готовы к отправке ==="
+          ls -la "screenshots/${DATE_STR}_screenshot.png"
+          ls -la "${DATE_STR}_bookmix_source.html"
+
+      - name: Отправка в Telegram (Скриншот + Ответ с HTML)
         run: |
-          # Отправляем скриншот
+          DATE_STR="${{ steps.date.outputs.TODAY }}"
+          
+          # 1. Отправляем скриншот
+          echo "📤 Отправка скриншота..."
           RESPONSE=$(curl -s -X POST "https://api.telegram.org/bot${{ secrets.TELEGRAM_BOT_TOKEN }}/sendPhoto" \
             -F chat_id="${{ secrets.TELEGRAM_CHAT_ID }}" \
             -F message_thread_id="${{ secrets.TELEGRAM_THREAD_ID }}" \
-            -F photo="@screenshots/${{ steps.date.outputs.TODAY }}_screenshot.png" \
+            -F photo="@screenshots/${DATE_STR}_screenshot.png" \
             -F caption="📸 Скриншот bookmix.ru/bestbooksweek.phtml")
           
-          # Извлекаем message_id отправленного фото через Python
-          MSG_ID=$(echo "$RESPONSE" | python3 -c "import sys, json; print(json.load(sys.stdin)['result']['message_id'])")
+          # 2. Извлекаем message_id с помощью jq (стандартно установлен в ubuntu-latest)
+          MSG_ID=$(echo "$RESPONSE" | jq -r '.result.message_id')
+          echo "📌 ID сообщения со скриншотом: $MSG_ID"
           
-          # Отправляем HTML как ответ на фото
-          curl -s -X POST "https://api.telegram.org/bot${{ secrets.TELEGRAM_BOT_TOKEN }}/sendDocument" \
+          # 3. Отправляем HTML как ответ на скриншот (визуально группирует их в один блок)
+          echo "📤 Отправка HTML в ответ..."
+          RESPONSE_HTML=$(curl -s -X POST "https://api.telegram.org/bot${{ secrets.TELEGRAM_BOT_TOKEN }}/sendDocument" \
             -F chat_id="${{ secrets.TELEGRAM_CHAT_ID }}" \
             -F message_thread_id="${{ secrets.TELEGRAM_THREAD_ID }}" \
-            -F reply_to_message_id="$MSG_ID" \
-            -F document="@${{ steps.date.outputs.TODAY }}_bookmix_source.html" \
-            -F caption="📄 Исходный код страницы"
-          
-          echo "✅ Успешно отправлено в Telegram!"
+            -F reply_to_message_id="${MSG_ID}" \
+            -F document="@${DATE_STR}_bookmix_source.html" \
+            -F caption="📄 Исходный код страницы")
+            
+          # 4. Проверка результата
+          if echo "$RESPONSE_HTML" | grep -q '"ok":true'; then
+            echo "✅ Успешно отправлено в Telegram!"
+          else
+            echo "❌ Ошибка Telegram API: $RESPONSE_HTML"
+            exit 1
+          fi
