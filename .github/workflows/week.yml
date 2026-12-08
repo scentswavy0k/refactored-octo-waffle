@@ -19,48 +19,44 @@ jobs:
       - name: Скачать исходный код HTML
         run: curl -s -o bookmix_source.html https://bookmix.ru/bestbooksweek.phtml
 
-      # ВАЖНО: Этот шаг обязателен для стабильной работы экшена скриншотов
       - name: Install puppeteer-headful
         uses: mujo-code/puppeteer-headful@master
         env:
           CI: 'true'
 
-      - name: Сделать скриншот (Desktop)
+      - name: Сделать скриншот Desktop
         uses: flameddd/screenshots-ci-action@master
         with:
           url: https://bookmix.ru/bestbooksweek.phtml
           fullPage: true
           noCommitHashFileName: true
-          waitUntil: networkidle2 # Помогает дождаться загрузки защищенных сайтов
+          waitUntil: "networkidle2"
 
-      # ШАГ ОТЛАДКИ: Покажет нам, что именно создал предыдущий шаг
-      - name: DEBUG: Проверка файлов после скриншота
+      - name: "DEBUG: Проверка файлов после скриншота"
         run: |
           echo "=== Содержимое текущей директории ==="
           ls -la
           echo "=== Содержимое папки screenshots (если есть) ==="
           ls -laR screenshots || echo "Папка screenshots не найдена!"
 
-      - name: Подготовка файлов (переименование)
+      - name: Подготовка файлов и переименование
         run: |
           DATE_STR="${{ steps.date.outputs.TODAY }}"
           
-          # 1. Находим и переименовываем скриншот
           if [ -d "screenshots" ]; then
             SCREENSHOT=$(find screenshots -maxdepth 1 -name "*.png" | head -n 1)
             if [ -n "$SCREENSHOT" ]; then
               mv "$SCREENSHOT" "screenshots/${DATE_STR}_screenshot.png"
               echo "✅ Скриншот переименован: screenshots/${DATE_STR}_screenshot.png"
             else
-              echo "❌ Скриншоты не найдены в папке screenshots/ (см. лог DEBUG выше)"
+              echo "❌ Скриншоты не найдены в папке screenshots/"
               exit 1
             fi
           else
-            echo "❌ Папка screenshots не существует! (см. лог DEBUG выше)"
+            echo "❌ Папка screenshots не существует!"
             exit 1
           fi
 
-          # 2. Переименовываем HTML файл
           if [ -f "bookmix_source.html" ]; then
             mv "bookmix_source.html" "${DATE_STR}_bookmix_source.html"
             echo "✅ HTML переименован: ${DATE_STR}_bookmix_source.html"
@@ -69,7 +65,7 @@ jobs:
             exit 1
           fi
 
-      - name: Отправка в Telegram (Скриншот + Ответ с HTML)
+      - name: Отправка в Telegram
         run: |
           DATE_STR="${{ steps.date.outputs.TODAY }}"
           
