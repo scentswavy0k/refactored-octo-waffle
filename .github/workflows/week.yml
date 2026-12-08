@@ -49,31 +49,24 @@ jobs:
       - name: Переименовать HTML-файл с датой
         run: mv bookmix_source.html ${{ steps.date.outputs.TODAY }}_bookmix_source.html
         
-      - name: Отправить скриншот и HTML в ОДНОМ сообщении (альбом)
+      - name: Отправить скриншот и HTML (связанными сообщениями)
         run: |
-          # 1. Создаем файл с корректным JSON для параметра media
-          cat <<EOF > media.json
-          [
-            {"type": "photo", "media": "attach://screenshot_file", "caption": "📸 Скриншот и исходный код bookmix.ru/bestbooksweek.phtml"},
-            {"type": "document", "media": "attach://html_file"}
-          ]
-          EOF
-
-          # 2. Отправляем запрос, передавая JSON как файл
-          RESPONSE=$(curl -s -X POST "https://api.telegram.org/bot${{ secrets.TELEGRAM_BOT_TOKEN }}/sendMediaGroup" \
+          # Отправляем скриншот
+          RESPONSE=$(curl -s -X POST "https://api.telegram.org/bot${{ secrets.TELEGRAM_BOT_TOKEN }}/sendPhoto" \
             -F chat_id="${{ secrets.TELEGRAM_CHAT_ID }}" \
             -F message_thread_id="${{ secrets.TELEGRAM_THREAD_ID }}" \
-            -F media="@media.json" \
-            -F screenshot_file="@screenshots/${{ steps.date.outputs.TODAY }}_screenshot.png" \
-            -F html_file="@${{ steps.date.outputs.TODAY }}_bookmix_source.html")
-
-          # 3. Выводим ответ для отладки
-          echo "Ответ Telegram API: $RESPONSE"
-
-          # 4. Если в ответе есть ошибка, прерываем выполнение
-          if echo "$RESPONSE" | grep -q '"ok":false'; then
-            echo "❌ Ошибка отправки в Telegram!"
-            exit 1
-          fi
+            -F photo="@screenshots/${{ steps.date.outputs.TODAY }}_screenshot.png" \
+            -F caption="📸 Скриншот bookmix.ru/bestbooksweek.phtml")
+          
+          # Извлекаем message_id отправленного фото через Python
+          MSG_ID=$(echo "$RESPONSE" | python3 -c "import sys, json; print(json.load(sys.stdin)['result']['message_id'])")
+          
+          # Отправляем HTML как ответ на фото
+          curl -s -X POST "https://api.telegram.org/bot${{ secrets.TELEGRAM_BOT_TOKEN }}/sendDocument" \
+            -F chat_id="${{ secrets.TELEGRAM_CHAT_ID }}" \
+            -F message_thread_id="${{ secrets.TELEGRAM_THREAD_ID }}" \
+            -F reply_to_message_id="$MSG_ID" \
+            -F document="@${{ steps.date.outputs.TODAY }}_bookmix_source.html" \
+            -F caption="📄 Исходный код страницы"
           
           echo "✅ Успешно отправлено в Telegram!"
